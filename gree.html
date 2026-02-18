@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GreeksLab | Advanced Options Analytics</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        :root {
+            --bg-dark: #0f111a;
+            --bg-panel: #1a1d29;
+            --text-primary: #e2e8f0;
+            --text-secondary: #94a3b8;
+            --accent: #3b82f6;
+            --accent-glow: rgba(59, 130, 246, 0.5);
+            --success: #10b981;
+            --danger: #ef4444;
+            --border: #2d3748;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+        
+        body { background-color: var(--bg-dark); color: var(--text-primary); height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+
+        /* Header */
+        header {
+            height: 60px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; padding: 0 24px; justify-content: space-between;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); z-index: 10;
+        }
+        .brand { font-weight: 700; font-size: 1.25rem; letter-spacing: -0.025em; color: var(--accent); }
+        .brand span { color: var(--text-primary); }
+
+        /* Layout */
+        .container { display: flex; flex: 1; overflow: hidden; }
+        
+        /* Sidebar */
+        aside {
+            width: 320px; background: var(--bg-panel); border-right: 1px solid var(--border);
+            padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 24px;
+        }
+        
+        .control-group { display: flex; flex-direction: column; gap: 8px; }
+        .control-group label { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); display: flex; justify-content: space-between; }
+        .control-group label span.val { color: var(--accent); font-family: 'Roboto Mono', monospace; }
+        
+        input[type="range"] {
+            width: 100%; -webkit-appearance: none; height: 4px; background: var(--border); border-radius: 2px; outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 16px; height: 16px; background: var(--accent); border-radius: 50%; cursor: pointer; transition: box-shadow 0.2s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover { box-shadow: 0 0 0 4px var(--accent-glow); }
+
+        .toggle-container {
+            display: flex; background: var(--bg-dark); padding: 4px; border-radius: 8px; border: 1px solid var(--border);
+        }
+        .toggle-btn {
+            flex: 1; padding: 8px; text-align: center; cursor: pointer; font-size: 0.9rem; font-weight: 600; border-radius: 6px; transition: all 0.2s; color: var(--text-secondary);
+        }
+        .toggle-btn.active { background: var(--accent); color: white; }
+        .toggle-btn.put.active { background: var(--danger); }
+
+        /* Main Dashboard */
+        main { flex: 1; padding: 24px; overflow-y: auto; display: grid; grid-template-rows: auto 1fr; gap: 24px; }
+
+        /* Greeks Grid */
+        .greeks-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px;
+        }
+        .card {
+            background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px;
+            display: flex; flex-direction: column; gap: 4px; position: relative; overflow: hidden;
+        }
+        .card::before {
+            content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 3px; background: var(--accent); opacity: 0.5;
+        }
+        .card h3 { font-size: 0.75rem; text-transform: uppercase; color: var(--text-secondary); letter-spacing: 0.05em; }
+        .card .value { font-size: 1.5rem; font-weight: 600; font-family: 'Roboto Mono', monospace; }
+        
+        /* Charts Area */
+        .charts-container {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 24px; min-height: 400px;
+        }
+        .chart-panel {
+            background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+            display: flex; flex-direction: column; position: relative;
+        }
+        .chart-panel h3 { margin-bottom: 16px; font-size: 1rem; color: var(--text-primary); }
+        
+        canvas { width: 100% !important; height: 100% !important; }
+        #three-container { width: 100%; height: 100%; border-radius: 8px; overflow: hidden; }
+
+        /* Mobile Responsive */
+        @media (max-width: 1024px) {
+            .charts-container { grid-template-columns: 1fr; grid-template-rows: 400px 400px; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">Greeks<span>Lab</span></div>
+    <div style="font-size: 0.8rem; color: var(--text-secondary);">Senior Quant Edition v1.0</div>
+</header>
+
+<div class="container">
+    <aside>
+        <div class="toggle-container">
+            <div id="btn-call" class="toggle-btn active" onclick="app.setOptionType('call')">CALL</div>
+            <div id="btn-put" class="toggle-btn" onclick="app.setOptionType('put')">PUT</div>
+        </div>
+
+        <div class="control-group">
+            <label>Spot Price (S) <span class="val" id="val-s">$100</span></label>
+            <input type="range" id="input-s" min="10" max="200" step="1" value="100">
+        </div>
+        
+        <div class="control-group">
+            <label>Strike Price (K) <span class="val" id="val-k">$100</span></label>
+            <input type="range" id="input-k" min="10" max="200" step="1" value="100">
+        </div>
+
+        <div class="control-group">
+            <label>Volatility (σ) <span class="val" id="val-v">20%</span></label>
+            <input type="range" id="input-v" min="1" max="150" step="1" value="20">
+        </div>
+
+        <div class="control-group">
+            <label>Time to Expiry (T) <span class="val" id="val-t">1.0 Yrs</span></label>
+            <input type="range" id="input-t" min="0.01" max="5" step="0.01" value="1">
+        </div>
+
+        <div class="control-group">
+            <label>Risk-Free Rate (r) <span class="val" id="val-r">5%</span></label>
+            <input type="range" id="input-r" min="0" max="20" step="0.1" value="5">
+        </div>
+    </aside>
+
+    <main>
+        <div class="greeks-grid">
+            <div class="card">
+                <h3>Price</h3>
+                <div class="value" id="display-price">0.00</div>
+            </div>
+            <div class="card">
+                <h3>Delta (Δ)</h3>
+                <div class="value" id="display-delta">0.00</div>
+            </div>
+            <div class="card">
+                <h3>Gamma (Γ)</h3>
+                <div class="value" id="display-gamma">0.00</div>
+            </div>
+            <div class="card">
+                <h3>Vega (ν)</h3>
+                <div class="value" id="display-vega">0.00</div>
+            </div>
+            <div class="card">
+                <h3>Theta (Θ)</h3>
+                <div class="value" id="display-theta">0.00</div>
+            </div>
+            <div class="card">
+                <h3>Rho (ρ)</h3>
+                <div class="value" id="display-rho">0.00</div>
+            </div>
+        </div>
+
+        <div class="charts-container">
+            <div class="chart-panel">
+                <h3>P&L / Payoff Diagram</h3>
+                <div style="flex:1; position: relative;">
+                    <canvas id="payoffChart"></canvas>
+                </div>
+            </div>
+            <div class="chart-panel">
+                <h3>Pricing Surface (S vs T vs Price)</h3>
+                <div id="three-container"></div>
+            </div>
+        </div>
+    </main>
+</div>
+
+<script>
+/**
+ * ------------------------------------------------------------------
+ * MATHEMATICAL ENGINE (Black-Scholes-Merton)
+ * ------------------------------------------------------------------
+ */
+const MathEngine = {
+    // Cumulative Normal Distribution Function
+    CND: (x) => {
+        if (x < 0) return 1 - MathEngine.CND(-x);
+        const k = 1 / (1 + 0.2316419 * x);
+        const a1 = 0.319381530;
+        const a2 = -0.356563782;
+        const a3 = 1.781477937;
+        const a4 = -1.821255978;
+        const a5 = 1.330274429;
+        return 1 - (1 / Math.sqrt(2 * Math.PI)) * Math.exp(-0.5 * x * x) * (a1 * k + a2 * Math.pow(k, 2) + a3 * Math.pow(k, 3) + a4 * Math.pow(k, 4) + a5 * Math.pow(k, 5));
+    },
+
+    // Probability Density Function
+    PDF: (x) => {
+        return (1 / Math.sqrt(2 * Math.PI)) * Math.exp(-0.5 * x * x);
+    },
+
+    calculate: (S, K, T, r, v, type) => {
+        // Inputs: S=Spot, K=Strike, T=Time, r=Rate(decimal), v=Vol(decimal), type='call'|'put'
+        
+        // Edge case handling for minimal time
+        if (T <= 0) T = 0.00001;
+        
+        const d1 = (Math.log(S / K) + (r + (v * v) / 2) * T) / (v * Math.sqrt(T));
+        const d2 = d1 - v * Math.sqrt(T);
+        
+        const nd1 = MathEngine.CND(d1);
+        const nd2 = MathEngine.CND(d2);
+        const n_d1 = MathEngine.PDF(d1);
+        
+        let price, delta, theta, rho;
+        const gamma = n_d1 / (S * v * Math.sqrt(T));
+        const vega = S * Math.sqrt(T) * n_d1 / 100; // Divide by 100 for percentage change
+
+        if (type === 'call') {
+            price = S * nd1 - K * Math.exp(-r * T) * nd2;
+            delta = nd1;
+            theta = (- (S * n_d1 * v) / (2 * Math.sqrt(T)) - r * K * Math.exp(-r * T) * nd2) / 365;
+            rho = (K * T * Math.exp(-r * T) * nd2) / 100;
+        } else {
+            const n_minus_d1 = MathEngine.CND(-d1);
+            const n_minus_d2 = MathEngine.CND(-d2);
+            
+            price = K * Math.exp(-r * T) * n_minus_d2 - S * n_minus_d1;
+            delta = nd1 - 1;
+            theta = (- (S * n_d1 * v) / (2 * Math.sqrt(T)) + r * K * Math.exp(-r * T) * n_minus_d2) / 365;
+            rho = (-K * T * Math.exp(-r * T) * n_minus_d2) / 100;
+        }
+
+        return {
+            price: price,
+            delta: delta,
+            gamma: gamma,
+            vega: vega,
+            theta: theta,
+            rho: rho
+        };
+    }
+};
+
+/**
+ * ------------------------------------------------------------------
+ * 3D VISUALIZATION ENGINE (Three.js)
+ * ------------------------------------------------------------------
+ */
+class SurfacePlot {
+    constructor(containerId) {
+        this.container = document.getElementById(containerId);
+        this.width = this.container.clientWidth;
+        this.height = this.container.clientHeight;
+        
+        // Scene setup
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x1a1d29);
+
+        // Camera
+        this.camera = new THREE.PerspectiveCamera(50, this.width / this.height, 0.1, 1000);
+        this.camera.position.set(40, 40, 40);
+
+        // Renderer
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.setSize(this.width, this.height);
+        this.container.appendChild(this.renderer.domElement);
+
+        // Controls
+        this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+        this.controls.enableDamping = true;
+
+        // Lights
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        this.scene.add(ambientLight);
+        const pointLight = new THREE.PointLight(0xffffff, 1);
+        pointLight.position.set(20, 50, 20);
+        this.scene.add(pointLight);
+
+        // Grid Helper
+        const gridHelper = new THREE.GridHelper(100, 20, 0x2d3748, 0x2d3748);
+        this.scene.add(gridHelper);
+
+        // Mesh Surface
+        this.geometry = new THREE.PlaneGeometry(60, 60, 49, 49); // 50x50 grid
+        this.material = new THREE.MeshPhongMaterial({ 
+            color: 0x3b82f6, 
+            side: THREE.DoubleSide, 
+            shininess: 80,
+            vertexColors: true,
+            wireframe: false
+        });
+        
+        this.mesh = new THREE.Mesh(this.geometry, this.material);
+        this.mesh.rotation.x = -Math.PI / 2; // Lay flat
+        this.scene.add(this.mesh);
+
+        // Axis Labels (simplified as lines for preview)
+        this.addAxes();
+
+        // Animation Loop
+        this.animate = this.animate.bind(this);
+        this.animate();
+        
+        // Handle Resize
+        window.addEventListener('resize', () => this.onResize());
+    }
+
+    addAxes() {
+        // Red = X (Spot), Green = Y (Price/Height), Blue = Z (Time)
+        const axesHelper = new THREE.AxesHelper(35);
+        this.scene.add(axesHelper);
+    }
+
+    updateSurface(K, r, v, type) {
+        const positions = this.geometry.attributes.position;
+        const count = positions.count;
+        const colors = [];
+        
+        // Define ranges for plot
+        // X-axis in 3D: Spot Price (S) -> mapped to -30 to +30
+        // Z-axis in 3D: Time (T) -> mapped to -30 to +30
+        const minS = K * 0.5, maxS = K * 1.5;
+        const minT = 0.01, maxT = 2.0;
+
+        // Find min/max price for color scaling
+        let maxPrice = 0;
+
+        for (let i = 0; i < count; i++) {
+            // Map Mesh X/Y (which are X/Z in world space) to S and T
+            const x_mesh = positions.getX(i); // -30 to 30
+            const z_mesh = positions.getY(i); // -30 to 30 (because geometry is rotated)
+
+            // Normalize (-30..30) to (0..1)
+            const normX = (x_mesh + 30) / 60;
+            const normZ = (z_mesh + 30) / 60;
+
+            const S = minS + normX * (maxS - minS);
+            const T = minT + normZ * (maxT - minT);
+
+            const result = MathEngine.calculate(S, K, T, r, v, type);
+            const price = result.price;
+
+            // Update height (Z in geometry logic, Y in world)
+            // Scale price to reasonable visual height
+            const visualHeight = (price / K) * 30; 
+            positions.setZ(i, visualHeight);
+
+            if (price > maxPrice) maxPrice = price;
+        }
+
+        // Second pass for coloring
+        for (let i = 0; i < count; i++) {
+            const height = positions.getZ(i);
+            // Color gradient based on relative height
+            const t = height / ((maxPrice/K) * 30 || 1); 
+            const color = new THREE.Color();
+            color.setHSL(0.6 - (t * 0.5), 1.0, 0.5); // Blue (low) to Red (high)
+            colors.push(color.r, color.g, color.b);
+        }
+
+        this.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        positions.needsUpdate = true;
+        this.geometry.computeVertexNormals();
+    }
+
+    onResize() {
+        this.width = this.container.clientWidth;
+        this.height = this.container.clientHeight;
+        this.camera.aspect = this.width / this.height;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(this.width, this.height);
+    }
+
+    animate() {
+        requestAnimationFrame(this.animate);
+        this.controls.update();
+        this.renderer.render(this.scene, this.camera);
+    }
+}
+
+/**
+ * ------------------------------------------------------------------
+ * 2D CHART CONTROLLER (Chart.js)
+ * ------------------------------------------------------------------
+ */
+class ChartController {
+    constructor(ctxId) {
+        this.ctx = document.getElementById(ctxId).getContext('2d');
+        this.chart = new Chart(this.ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Option Value',
+                    borderColor: '#3b82f6',
+                    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                    borderWidth: 2,
+                    data: [],
+                    fill: true,
+                    tension: 0.4
+                },
+                {
+                    label: 'Intrinsic Value',
+                    borderColor: '#94a3b8',
+                    borderWidth: 1,
+                    borderDash: [5, 5],
+                    data: [],
+                    pointRadius: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#94a3b8' } },
+                    tooltip: { mode: 'index', intersect: false }
+                },
+                scales: {
+                    x: { 
+                        grid: { color: '#2d3748' },
+                        ticks: { color: '#94a3b8' },
+                        title: { display: true, text: 'Spot Price', color: '#94a3b8' }
+                    },
+                    y: { 
+                        grid: { color: '#2d3748' },
+                        ticks: { color: '#94a3b8' }
+                    }
+                },
+                interaction: {
+                    mode: 'nearest',
+                    axis: 'x',
+                    intersect: false
+                }
+            }
+        });
+    }
+
+    update(S, K, T, r, v, type) {
+        const labels = [];
+        const optionData = [];
+        const intrinsicData = [];
+
+        // Generate data points around the strike price
+        const minRange = K * 0.5;
+        const maxRange = K * 1.5;
+        const steps = 50;
+        const stepSize = (maxRange - minRange) / steps;
+
+        for (let i = 0; i <= steps; i++) {
+            const currentS = minRange + (i * stepSize);
+            labels.push(currentS.toFixed(1));
+
+            // Option Price
+            const res = MathEngine.calculate(currentS, K, T, r, v, type);
+            optionData.push(res.price);
+
+            // Intrinsic Value (Payoff at expiry)
+            let intrinsic = 0;
+            if (type === 'call') intrinsic = Math.max(0, currentS - K);
+            else intrinsic = Math.max(0, K - currentS);
+            intrinsicData.push(intrinsic);
+        }
+
+        this.chart.data.labels = labels;
+        this.chart.data.datasets[0].data = optionData;
+        this.chart.data.datasets[1].data = intrinsicData;
+        
+        // Update color based on type
+        if(type === 'put') {
+            this.chart.data.datasets[0].borderColor = '#ef4444';
+            this.chart.data.datasets[0].backgroundColor = 'rgba(239, 68, 68, 0.1)';
+        } else {
+            this.chart.data.datasets[0].borderColor = '#3b82f6';
+            this.chart.data.datasets[0].backgroundColor = 'rgba(59, 130, 246, 0.1)';
+        }
+
+        this.chart.update();
+    }
+}
+
+/**
+ * ------------------------------------------------------------------
+ * MAIN APP LOGIC
+ * ------------------------------------------------------------------
+ */
+class GreeksApp {
+    constructor() {
+        this.inputs = {
+            s: 100,
+            k: 100,
+            v: 0.20,
+            t: 1.0,
+            r: 0.05,
+            type: 'call'
+        };
+
+        this.chartCtrl = new ChartController('payoffChart');
+        this.surfacePlot = new SurfacePlot('three-container');
+        
+        this.bindEvents();
+        this.update();
+    }
+
+    bindEvents() {
+        // Map inputs to IDs
+        const map = {
+            'input-s': 's',
+            'input-k': 'k',
+            'input-v': 'v',
+            'input-t': 't',
+            'input-r': 'r'
+        };
+
+        for (const [id, key] of Object.entries(map)) {
+            const el = document.getElementById(id);
+            el.addEventListener('input', (e) => {
+                let val = parseFloat(e.target.value);
+                
+                // Normalization for calculations
+                if (key === 'v' || key === 'r') val = val / 100; // Convert % to decimal
+                
+                this.inputs[key] = val;
+                this.updateDisplayValues();
+                this.update();
+            });
+        }
+    }
+
+    setOptionType(type) {
+        this.inputs.type = type;
+        document.getElementById('btn-call').classList.toggle('active', type === 'call');
+        document.getElementById('btn-put').classList.toggle('active', type === 'put');
+        this.update();
+    }
+
+    updateDisplayValues() {
+        document.getElementById('val-s').innerText = '$' + this.inputs.s;
+        document.getElementById('val-k').innerText = '$' + this.inputs.k;
+        document.getElementById('val-v').innerText = Math.round(this.inputs.v * 100) + '%';
+        document.getElementById('val-t').innerText = this.inputs.t + ' Yrs';
+        document.getElementById('val-r').innerText = (this.inputs.r * 100).toFixed(1) + '%';
+    }
+
+    update() {
+        const { s, k, t, r, v, type } = this.inputs;
+
+        // 1. Calculate Greeks
+        const greeks = MathEngine.calculate(s, k, t, r, v, type);
+
+        // 2. Update DOM
+        document.getElementById('display-price').innerText = greeks.price.toFixed(4);
+        document.getElementById('display-delta').innerText = greeks.delta.toFixed(4);
+        document.getElementById('display-gamma').innerText = greeks.gamma.toFixed(4);
+        document.getElementById('display-vega').innerText = greeks.vega.toFixed(4);
+        document.getElementById('display-theta').innerText = greeks.theta.toFixed(4);
+        document.getElementById('display-rho').innerText = greeks.rho.toFixed(4);
+        
+        // Colorize Delta based on sign
+        const deltaEl = document.getElementById('display-delta');
+        deltaEl.style.color = greeks.delta >= 0 ? 'var(--success)' : 'var(--danger)';
+
+        // 3. Update Charts
+        this.chartCtrl.update(s, k, t, r, v, type);
+        this.surfacePlot.updateSurface(k, r, v, type);
+    }
+}
+
+// Initialize App
+const app = new GreeksApp();
+
+</script>
+</body>
+</html>
